@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b2a">
+<title>People · XENY</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+<main class="shell"><header class="topbar">
+  <a class="brand" href="chats.html"><span class="brand-mark"><i data-lucide="sparkles"></i></span><span>XENY<small>CHAT. CONNECT. BELONG.</small></span></a>
+  <div class="top-actions"><span id="header-badge"></span><button class="icon-btn" id="signout-btn" title="Sign out"><i data-lucide="log-out"></i></button></div>
+</header>
+<div class="page-heading"><div><h1>People</h1><p class="subtitle">Find someone using their XENY Number.</p></div></div>
+<form id="find-form" class="card"><div class="field"><label>XENY NUMBER</label><input id="xeny-number" placeholder="XENY-123456789" maxlength="14" required></div><button class="btn full"><i data-lucide="search"></i>Find XENY member</button></form>
+<div class="section-title"><h2>Search result</h2></div><div id="result"><div class="empty"><i data-lucide="contact-round"></i><strong>Connect on XENY</strong>Enter someone's XENY Number to find their profile.</div></div>
+<nav class="bottom-nav" id="bottom-nav"></nav></main><script type="module">
+
+import {supabase,$,requireAuth,renderNav,wireHeader,bindSignOut,avatarHTML,badgeHTML,escapeHTML,iconRefresh,toast} from "./supabase.js";
+const me=await requireAuth();if(me){
+ wireHeader(me,"People");renderNav("contacts.html",me);bindSignOut();
+ $("#find-form").addEventListener("submit",async e=>{
+  e.preventDefault();const number=$("#xeny-number").value.trim().toUpperCase();
+  if(!/^XENY-\d{9}$/.test(number)){toast("Enter a valid XENY-123456789 number.","error");return;}
+  const {data:p,error}=await supabase.from("xeny_public_profiles").select("*").eq("xeny_number",number).maybeSingle();
+  if(error){toast(error.message,"error");return;}
+  if(!p||p.id===me.id){$("#result").innerHTML='<div class="empty"><strong>No other member found</strong>Check the XENY Number and try again.</div>';return;}
+  $("#result").innerHTML=`<div class="card"><div class="row">${avatarHTML(p,"lg")}<div class="person-meta"><strong>@${escapeHTML(p.username)}${badgeHTML(p)}</strong><p>${escapeHTML(p.xeny_number||"")}</p><p>${escapeHTML(p.bio||"XENY member")}</p></div></div><button class="btn full" id="start-chat" style="margin-top:17px"><i data-lucide="message-circle"></i>Start private chat</button></div>`;
+  $("#start-chat").addEventListener("click",async()=>{
+   const {data:existing}=await supabase.from("chats").select("*").or(`and(user1_id.eq.${me.id},user2_id.eq.${p.id}),and(user1_id.eq.${p.id},user2_id.eq.${me.id})`).maybeSingle();
+   let chat=existing;
+   if(!chat){const {data,error}=await supabase.from("chats").insert({user1_id:me.id,user2_id:p.id}).select().single();if(error){toast(error.message,"error");return;}chat=data;}
+   localStorage.setItem("xeny_chat_id",chat.id);localStorage.setItem("xeny_chat_with",p.id);location.href="chat.html";
+  });iconRefresh();
+ });
+}
+
+</script></body></html>

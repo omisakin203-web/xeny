@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b2a">
+<title>Group conversation · XENY</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+<main class="shell"><header class="topbar">
+  <a class="brand" href="chats.html"><span class="brand-mark"><i data-lucide="sparkles"></i></span><span>XENY<small>CHAT. CONNECT. BELONG.</small></span></a>
+  <div class="top-actions"><span id="header-badge"></span><button class="icon-btn" id="signout-btn" title="Sign out"><i data-lucide="log-out"></i></button></div>
+</header>
+<div class="chat-head"><div class="row"><a class="icon-btn" href="groups.html"><i data-lucide="arrow-left"></i></a><div class="person-meta"><strong id="group-name">Group</strong><p>Group conversation</p></div></div></div>
+<div class="message-list" id="group-messages"><div class="empty">Loading group messages…</div></div>
+<form class="composer" id="group-composer"><textarea id="group-text" rows="1" placeholder="Message the group…" maxlength="5000"></textarea><button class="send-btn"><i data-lucide="send"></i></button></form>
+<nav class="bottom-nav" id="bottom-nav"></nav></main><script type="module">
+
+import {supabase,$,requireAuth,escapeHTML,formatTime,iconRefresh,toast} from "./supabase.js";
+const me=await requireAuth();if(me){
+ const gid=localStorage.getItem("xeny_group_id");if(!gid){location.href="groups.html";}
+ else{
+  const {data:g}=await supabase.from("groups").select("*").eq("id",gid).single();if(g)$("#group-name").textContent=g.name;
+  async function load(){
+   const {data,error}=await supabase.from("group_messages").select("*").eq("group_id",gid).order("created_at").limit(300);
+   if(error){$("#group-messages").innerHTML=`<div class="notice">${escapeHTML(error.message)}</div>`;return;}
+   const ids=[...new Set((data||[]).map(m=>m.sender_id))];const {data:users}=ids.length?await supabase.from("xeny_public_profiles").select("id,username").in("id",ids):{data:[]};const names=new Map((users||[]).map(u=>[u.id,u.username]));
+   $("#group-messages").innerHTML=(data||[]).map(m=>`<div class="bubble-row ${m.sender_id===me.id?"mine":""}"><div class="bubble">${m.sender_id!==me.id?`<small style="display:block;opacity:.7;margin-bottom:4px">${escapeHTML(names.get(m.sender_id)||"Member")}</small>`:""}${escapeHTML(m.text||"")}<div class="bubble-meta">${formatTime(m.created_at)}</div></div></div>`).join("")||'<div class="empty"><strong>Start the group conversation</strong>Send the first message.</div>';iconRefresh();
+  }
+  await load();supabase.channel("xeny-group-"+gid).on("postgres_changes",{event:"INSERT",schema:"public",table:"group_messages",filter:`group_id=eq.${gid}`},load).subscribe();
+  $("#group-composer").addEventListener("submit",async e=>{e.preventDefault();const text=$("#group-text").value.trim();if(!text)return;const {error}=await supabase.from("group_messages").insert({group_id:gid,sender_id:me.id,text});if(error)toast(error.message,"error");else{$("#group-text").value="";load();}});
+ }
+}
+
+</script></body></html>

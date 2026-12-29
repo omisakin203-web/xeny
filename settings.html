@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b2a">
+<title>Settings · XENY</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+<main class="shell"><header class="topbar">
+  <a class="brand" href="chats.html"><span class="brand-mark"><i data-lucide="sparkles"></i></span><span>XENY<small>CHAT. CONNECT. BELONG.</small></span></a>
+  <div class="top-actions"><span id="header-badge"></span><button class="icon-btn" id="signout-btn" title="Sign out"><i data-lucide="log-out"></i></button></div>
+</header>
+<div class="page-heading"><div><h1>Settings</h1><p class="subtitle">Your profile and XENY preferences.</p></div></div>
+<section class="card"><div class="row"><div id="profile-avatar"></div><div class="person-meta"><strong id="profile-name">@xenon</strong><p id="profile-number">XENY Number</p><span id="profile-badges"></span></div></div>
+<form id="profile-form"><div class="field"><label>USERNAME</label><input id="username" maxlength="24" required></div><div class="field"><label>ABOUT / BIO</label><textarea id="bio" maxlength="160" placeholder="A little about you…"></textarea></div><div class="field"><label>PROFILE PICTURE</label><input id="avatar-file" type="file" accept="image/png,image/jpeg,image/webp"></div><button class="btn full">Save profile</button></form></section>
+<section class="card"><h2>Appearance</h2><p class="subtitle">Choose the layout that suits you.</p><div class="row wrap" style="margin-top:14px"><button class="btn secondary" id="normal-layout">Normal · Violet</button><button class="btn gold" id="premium-layout">Premium · Gold</button></div><p class="notice" style="margin-top:12px">Premium members always use the Premium layout. Only the owner can switch freely between both layouts.</p></section>
+<section class="card"><div class="row between"><div><h2>Premium membership</h2><p class="subtitle">Unlock the gold XENY experience.</p></div><a class="btn small" href="premium.html">View plans</a></div></section>
+<section class="card"><h2>Account</h2><p class="subtitle" id="account-email"></p><button class="btn danger full" id="signout-btn" style="margin-top:14px"><i data-lucide="log-out"></i>Sign out</button></section>
+<nav class="bottom-nav" id="bottom-nav"></nav></main><script type="module">
+
+import {supabase,$,requireAuth,renderNav,wireHeader,bindSignOut,avatarHTML,badgeHTML,uploadFile,toast,iconRefresh,applyTheme} from "./supabase.js";
+const me=await requireAuth();if(me){
+ wireHeader(me,"Settings");renderNav("settings.html",me);bindSignOut();
+ $("#profile-avatar").innerHTML=avatarHTML(me,"lg");$("#profile-name").textContent="@"+me.username;$("#profile-number").textContent=me.xeny_number;$("#profile-badges").innerHTML=badgeHTML(me);$("#username").value=me.username||"";$("#bio").value=me.bio||"";$("#account-email").textContent=me.email;
+ $("#profile-form").addEventListener("submit",async e=>{
+  e.preventDefault();let profile_pic=me.profile_pic;
+  try{const file=$("#avatar-file").files[0];if(file){if(file.size>5*1024*1024)throw new Error("Profile picture must be 5 MB or smaller.");profile_pic=await uploadFile("xeny-avatars",file,me.id,"avatar");}
+   const username=$("#username").value.trim().replace(/^@/,"");if(!/^[a-zA-Z0-9_.]{3,24}$/.test(username))throw new Error("Username must be 3–24 letters, numbers, dots or underscores.");
+   const {error}=await supabase.from("users").update({username,bio:$("#bio").value.trim(),profile_pic}).eq("id",me.id);if(error)throw error;toast("Profile updated.","success");location.reload();
+  }catch(err){toast(err.message,"error");}
+ });
+ $("#normal-layout").addEventListener("click",async()=>{
+  if(!me.is_owner){toast("Only the owner can switch layouts freely.");return;}
+  const {error}=await supabase.from("users").update({layout_preference:"normal"}).eq("id",me.id);if(error)toast(error.message,"error");else{applyTheme({...me,layout_preference:"normal"});toast("Normal layout selected.","success");}
+ });
+ $("#premium-layout").addEventListener("click",async()=>{
+  if(!me.is_owner&&!me.is_premium){toast("Premium membership is required for this layout.");location.href="premium.html";return;}
+  if(me.is_owner){const {error}=await supabase.from("users").update({layout_preference:"premium"}).eq("id",me.id);if(error){toast(error.message,"error");return;}}
+  applyTheme({...me,layout_preference:"premium"});toast("Premium layout selected.","success");
+ });
+ iconRefresh();
+}
+
+</script></body></html>

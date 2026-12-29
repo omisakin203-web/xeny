@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b2a">
+<title>Owner panel · XENY</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+<main class="shell"><header class="topbar">
+  <a class="brand" href="chats.html"><span class="brand-mark"><i data-lucide="sparkles"></i></span><span>XENY<small>CHAT. CONNECT. BELONG.</small></span></a>
+  <div class="top-actions"><span id="header-badge"></span><button class="icon-btn" id="signout-btn" title="Sign out"><i data-lucide="log-out"></i></button></div>
+</header>
+<div class="page-heading"><div><h1>Owner Panel</h1><p class="subtitle">XENY control room · private access</p></div><span class="pill" style="color:var(--gold)"><i data-lucide="crown"></i> OWNER</span></div>
+<div class="stats"><div class="stat"><span>Total users</span><strong id="stat-users">—</strong></div><div class="stat"><span>Premium</span><strong id="stat-premium">—</strong></div><div class="stat"><span>Payment requests</span><strong id="stat-payments">—</strong></div><div class="stat"><span>Online now</span><strong id="stat-online">—</strong></div></div>
+<div class="section-title"><h2>Member management</h2></div><div class="search-wrap"><i data-lucide="search"></i><input id="user-search" class="search" placeholder="Search username, email or XENY Number"></div><div id="users-list" class="list"></div>
+<div class="section-title"><h2>Payment requests</h2><span class="pill">Manual review</span></div><div id="payments-list" class="list"></div>
+<div class="section-title"><h2>Broadcast announcement</h2></div><form id="broadcast-form" class="card"><div class="field"><label>MESSAGE</label><textarea id="broadcast-text" required maxlength="1000" placeholder="Write an announcement to XENY members…"></textarea></div><button class="btn full"><i data-lucide="megaphone"></i>Publish announcement</button></form>
+<nav class="bottom-nav" id="bottom-nav"></nav></main><script type="module">
+
+import {supabase,$,requireAuth,wireHeader,bindSignOut,avatarHTML,badgeHTML,escapeHTML,formatTime,iconRefresh,toast,signedMedia} from "./supabase.js";
+const me=await requireAuth({owner:true});if(me){
+ wireHeader(me,"Owner Panel");bindSignOut();
+ let allUsers=[];
+ async function stats(){
+  const [{count:users},{count:premium},{count:payments},{count:online}]=await Promise.all([
+   supabase.from("users").select("*",{count:"exact",head:true}),
+   supabase.from("users").select("*",{count:"exact",head:true}).eq("is_premium",true),
+   supabase.from("payment_requests").select("*",{count:"exact",head:true}).eq("status","pending"),
+   supabase.from("users").select("*",{count:"exact",head:true}).eq("is_online",true)
+  ]);
+  $("#stat-users").textContent=users??"—";$("#stat-premium").textContent=premium??"—";$("#stat-payments").textContent=payments??"—";$("#stat-online").textContent=online??"—";
+ }
+ async function loadUsers(){
+  const {data,error}=await supabase.from("users").select("id,email,username,xeny_number,profile_pic,is_owner,is_admin,is_premium,is_blue_tick,is_gold_tick,is_banned,is_blocked,warn_count,is_online").order("created_at",{ascending:false}).limit(500);
+  if(error){$("#users-list").innerHTML=`<div class="notice">${escapeHTML(error.message)}</div>`;return;}
+  allUsers=data||[];renderUsers(allUsers);
+ }
+ function renderUsers(users){
+  $("#users-list").innerHTML=users.map(u=>`<div class="list-item" style="align-items:flex-start">${avatarHTML(u,"sm")}<div class="person-meta"><strong>@${escapeHTML(u.username)}${badgeHTML(u)}</strong><p>${escapeHTML(u.xeny_number||"")} · ${escapeHTML(u.email)}</p><p>${u.is_online?"Online":"Offline"} · ${u.is_banned?"Banned":u.is_blocked?"Blocked":"Active"}</p><div class="admin-user-actions">
+  <button class="btn small secondary" data-action="premium" data-id="${u.id}">${u.is_premium?"Remove Premium":"Premium"}</button>
+  <button class="btn small secondary" data-action="blue" data-id="${u.id}">${u.is_blue_tick?"Remove Blue":"Blue Tick"}</button>
+  <button class="btn small secondary" data-action="gold" data-id="${u.id}">${u.is_gold_tick?"Remove Gold":"Gold Tick"}</button>
+  <button class="btn small danger" data-action="ban" data-id="${u.id}">${u.is_banned?"Unban":"Ban"}</button>
+  <button class="btn small danger" data-action="block" data-id="${u.id}">${u.is_blocked?"Unblock":"Block"}</button>
+  </div></div></div>`).join("")||'<div class="empty">No members found.</div>';
+  document.querySelectorAll("[data-action]").forEach(b=>b.addEventListener("click",()=>changeUser(b.dataset.id,b.dataset.action)));iconRefresh();
+ }
+ async function changeUser(id,action){
+  if(id===me.id){toast("You cannot change your own owner account here.","error");return;}
+  const user=allUsers.find(u=>u.id===id);if(!user)return;
+  const fields={premium:"is_premium",blue:"is_blue_tick",gold:"is_gold_tick",ban:"is_banned",block:"is_blocked"};
+  const field=fields[action],value=!user[field];
+  const {error}=await supabase.from("users").update({[field]:value}).eq("id",id);
+  if(error){toast(error.message,"error");return;}
+  await supabase.from("admin_actions").insert({admin_id:me.id,target_user_id:id,action:`${field}_${value?"enabled":"disabled"}`,old_value:String(user[field]),new_value:String(value)});
+  toast("Member updated.","success");await loadUsers();stats();
+ }
+ async function loadPayments(){
+  const {data,error}=await supabase.from("payment_requests").select("*").eq("status","pending").order("created_at",{ascending:true});
+  if(error){$("#payments-list").innerHTML=`<div class="notice">${escapeHTML(error.message)}</div>`;return;}
+  const ids=[...new Set((data||[]).map(p=>p.user_id))];const {data:profiles}=ids.length?await supabase.from("xeny_public_profiles").select("id,username,xeny_number").in("id",ids):{data:[]};const map=new Map((profiles||[]).map(p=>[p.id,p]));
+  $("#payments-list").innerHTML=(data||[]).map(p=>`<div class="card"><div class="row between"><strong>${escapeHTML(p.type)} · ₦${Number(p.amount).toLocaleString()}</strong><span class="pill">Pending</span></div><p class="subtitle">@${escapeHTML(map.get(p.user_id)?.username||"Member")} · ${escapeHTML(map.get(p.user_id)?.xeny_number||"")}</p><p class="subtitle">${formatTime(p.created_at)}</p><button class="btn secondary small" data-receipt="${p.id}">View receipt</button><div class="admin-user-actions"><button class="btn small gold" data-review="approve" data-id="${p.id}">Approve</button><button class="btn small danger" data-review="reject" data-id="${p.id}">Reject</button></div></div>`).join("")||'<div class="empty"><i data-lucide="receipt"></i><strong>No pending payments</strong>New receipt submissions will appear here.</div>';
+  document.querySelectorAll("[data-review]").forEach(b=>b.addEventListener("click",()=>reviewPayment(b.dataset.id,b.dataset.review==="approve")));
+  document.querySelectorAll("[data-receipt]").forEach(b=>b.addEventListener("click",()=>viewReceipt((data||[]).find(p=>p.id===b.dataset.receipt))));iconRefresh();
+ }
+ async function viewReceipt(p){if(!p?.receipt_url)return;const url=await signedMedia("xeny-receipts",p.receipt_url);if(!url){toast("Could not create receipt link.","error");return;}window.open(url,"_blank","noopener");}
+ async function reviewPayment(id,approve){
+  const note=prompt(approve?"Optional approval note:":"Reason for rejection:")||null;
+  const {data,error}=await supabase.rpc("xeny_review_payment",{p_request_id:id,p_approve:approve,p_note:note});
+  if(error){toast(error.message,"error");return;}toast(approve?"Payment approved and privilege granted.":"Payment rejected.","success");await Promise.all([loadPayments(),stats(),loadUsers()]);
+ }
+ $("#user-search").addEventListener("input",e=>{const q=e.target.value.toLowerCase();renderUsers(allUsers.filter(u=>[u.username,u.email,u.xeny_number].some(x=>(x||"").toLowerCase().includes(q))))});
+ $("#broadcast-form").addEventListener("submit",async e=>{e.preventDefault();const text=$("#broadcast-text").value.trim();const {error}=await supabase.from("announcements").insert({admin_id:me.id,message:text});if(error){toast(error.message,"error");return;}e.target.reset();toast("Announcement published.","success");});
+ await Promise.all([stats(),loadUsers(),loadPayments()]);
+}
+
+</script></body></html>

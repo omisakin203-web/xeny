@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b2a">
+<title>Welcome · XENY</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+
+<main class="auth-shell">
+  <section class="auth-card">
+    <div class="auth-logo"><div class="brand-mark"><i data-lucide="sparkles"></i></div></div>
+    <div class="auth-title"><h1>XENY</h1><p>Private conversations. Beautifully connected.</p></div>
+    <div class="tabs"><button class="tab active" data-tab="signup">Create account</button><button class="tab" data-tab="login">Log in</button></div>
+    <form id="signup-form">
+      <div class="field"><label>USERNAME</label><input name="username" placeholder="Choose a username" autocomplete="username" required maxlength="24"></div>
+      <div class="field"><label>EMAIL ADDRESS</label><input name="email" type="email" placeholder="you@example.com" autocomplete="email" required></div>
+      <div class="field"><label>PASSWORD</label><div class="password-wrap"><input name="password" type="password" placeholder="At least 8 characters" minlength="8" required autocomplete="new-password"><button type="button" class="toggle-password"><i data-lucide="eye"></i></button></div></div>
+      <button class="btn full" type="submit"><i data-lucide="user-plus"></i>Create my XENY account</button>
+    </form>
+    <form id="login-form" class="hide">
+      <div class="field"><label>EMAIL ADDRESS</label><input name="email" type="email" placeholder="you@example.com" required autocomplete="email"></div>
+      <div class="field"><label>PASSWORD</label><div class="password-wrap"><input name="password" type="password" placeholder="Your password" required autocomplete="current-password"><button type="button" class="toggle-password"><i data-lucide="eye"></i></button></div></div>
+      <button class="btn full" type="submit"><i data-lucide="log-in"></i>Log in</button>
+      <button class="btn secondary full" type="button" id="reset-password" style="margin-top:9px">Forgot password?</button>
+    </form>
+    <p class="auth-foot">Your XENY Number is your private identity. No phone number required.</p>
+    <p class="auth-foot">By continuing, you agree to use XENY respectfully.</p>
+  </section>
+</main>
+<script type="module">
+import {supabase, $, toast, iconRefresh} from "./supabase.js";
+const signup = $("#signup-form"), login = $("#login-form");
+document.querySelectorAll("[data-tab]").forEach(tab => tab.addEventListener("click", () => {
+  document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("active",x===tab));
+  signup.classList.toggle("hide",tab.dataset.tab!=="signup");
+  login.classList.toggle("hide",tab.dataset.tab!=="login");
+}));
+document.querySelectorAll(".toggle-password").forEach(btn=>btn.addEventListener("click",()=>{
+  const input=btn.parentElement.querySelector("input"); input.type=input.type==="password"?"text":"password";
+  btn.innerHTML=`<i data-lucide="${input.type==="password"?"eye":"eye-off"}"></i>`; iconRefresh();
+}));
+const existing = await supabase.auth.getSession();
+if(existing.data.session) location.replace("chats.html");
+signup.addEventListener("submit",async e=>{
+  e.preventDefault(); const f=new FormData(signup); const username=String(f.get("username")).trim().replace(/^@/,"");
+  const email=String(f.get("email")).trim().toLowerCase(), password=String(f.get("password"));
+  if(!/^[a-zA-Z0-9_.]{3,24}$/.test(username)){toast("Username must be 3–24 letters, numbers, dots or underscores.","error");return;}
+  const button=signup.querySelector("button[type=submit]");button.disabled=true;button.textContent="Creating account…";
+  const {data,error}=await supabase.auth.signUp({email,password,options:{data:{username}}});
+  button.disabled=false;button.innerHTML='<i data-lucide="user-plus"></i>Create my XENY account';iconRefresh();
+  if(error){toast(error.message,"error");return;}
+  if(data.user && data.session){
+    const {error:profileError}=await supabase.from("users").insert({id:data.user.id,username});
+    if(profileError && !/duplicate/i.test(profileError.message)){toast("Account created, but profile setup needs attention: "+profileError.message,"error");return;}
+    toast("Welcome to XENY!","success");location.href="chats.html";
+  } else {
+    toast("Account created. If email confirmation is enabled in Supabase, confirm your email, then log in.","success");
+    document.querySelector('[data-tab="login"]').click();
+  }
+});
+login.addEventListener("submit",async e=>{
+  e.preventDefault();const f=new FormData(login);
+  const {data,error}=await supabase.auth.signInWithPassword({email:String(f.get("email")).trim(),password:String(f.get("password"))});
+  if(error){toast(error.message,"error");return;}
+  if(!data.session){toast("Login session was not created.","error");return;}
+  location.href="chats.html";
+});
+$("#reset-password").addEventListener("click",async()=>{
+ const email=login.elements.email.value.trim();if(!email){toast("Enter your email address first.");return;}
+ const {error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:location.origin+"/index.html"});
+ toast(error?error.message:"Password reset email requested.",error?"error":"success");
+});
+iconRefresh();
+</script>
+</body></html>

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b2a">
+<title>Chats · XENY</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+<main class="shell"><header class="topbar">
+  <a class="brand" href="chats.html"><span class="brand-mark"><i data-lucide="sparkles"></i></span><span>XENY<small>CHAT. CONNECT. BELONG.</small></span></a>
+  <div class="top-actions"><span id="header-badge"></span><button class="icon-btn" id="signout-btn" title="Sign out"><i data-lucide="log-out"></i></button></div>
+</header>
+<div class="page-heading"><div><h1>Messages</h1><p class="subtitle">Your private conversations, all in one place.</p></div><a class="icon-btn" href="contacts.html"><i data-lucide="square-pen"></i></a></div>
+<div class="search-wrap"><i data-lucide="search"></i><input class="search" id="chat-search" placeholder="Search chats or XENY Number"></div>
+<div class="section-title"><h2>Stories</h2><a class="pill" href="settings.html"><i data-lucide="plus"></i> Add story</a></div>
+<div class="stories" id="stories"><div class="empty">Loading stories…</div></div>
+<div class="section-title"><h2>Recent chats</h2><span class="pill" id="chat-count">0 chats</span></div>
+<div class="list" id="chat-list"><div class="empty"><i data-lucide="messages-square"></i><strong>Your chats will appear here</strong>Start a conversation using a XENY Number.</div></div>
+<nav class="bottom-nav" id="bottom-nav"></nav></main><script type="module">
+
+import {supabase, $, requireAuth, renderNav, wireHeader, bindSignOut, avatarHTML, badgeHTML, escapeHTML, formatTime, iconRefresh, toast} from "./supabase.js";
+const me=await requireAuth(); if(me){
+ wireHeader(me,"Messages");renderNav("chats.html",me);bindSignOut();
+ let rows=[];
+ async function loadStories(){
+  const {data,error}=await supabase.from("stories").select("id,user_id,image_url,text,expires_at,created_at").gt("expires_at",new Date().toISOString()).order("created_at",{ascending:false}).limit(40);
+  if(error){$("#stories").innerHTML='<span class="muted">Stories unavailable.</span>';return;}
+  const ids=[...new Set((data||[]).map(x=>x.user_id))];
+  const {data:profiles}=ids.length?await supabase.from("xeny_public_profiles").select("id,username,profile_pic").in("id",ids):{data:[]};
+  const map=new Map((profiles||[]).map(p=>[p.id,p]));
+  $("#stories").innerHTML=`<a class="story add" href="settings.html"><div class="story-ring"><i data-lucide="plus"></i></div>Your story</a>`+(data||[]).map(s=>{
+   const p=map.get(s.user_id)||{};return `<a class="story" href="settings.html" title="${escapeHTML(s.text||"Story")}"><div class="story-ring">${avatarHTML(p)}</div>@${escapeHTML(p.username||"member")}</a>`;
+  }).join("");
+  iconRefresh();
+ }
+ async function loadChats(){
+  const {data,error}=await supabase.from("chats").select("*").or(`user1_id.eq.${me.id},user2_id.eq.${me.id}`).order("created_at",{ascending:false});
+  if(error){$("#chat-list").innerHTML=`<div class="notice">Could not load chats: ${escapeHTML(error.message)}</div>`;return;}
+  const ids=(data||[]).map(c=>c.user1_id===me.id?c.user2_id:c.user1_id);
+  const {data:profiles}=ids.length?await supabase.from("xeny_public_profiles").select("*").in("id",ids):{data:[]};
+  const pmap=new Map((profiles||[]).map(p=>[p.id,p]));
+  rows=(data||[]).map(c=>({...c,person:pmap.get(c.user1_id===me.id?c.user2_id:c.user1_id)}));
+  renderChats(rows);
+ }
+ function renderChats(items){
+  $("#chat-count").textContent=`${items.length} chats`;
+  $("#chat-list").innerHTML=items.length?items.map(c=>`<a class="list-item" href="chat.html" data-chat="${c.id}" data-person="${c.person?.id||""}">
+    ${avatarHTML(c.person||{})}<div class="person-meta"><strong>@${escapeHTML(c.person?.username||"XENY member")}${badgeHTML(c.person||{})}</strong><p>${escapeHTML(c.person?.xeny_number||"Private member")}</p></div><div class="right">${c.person?.is_online?'<span class="online-dot"></span>':'<i data-lucide="chevron-right"></i>'}</div></a>`).join(""):'<div class="empty"><i data-lucide="message-circle"></i><strong>No conversations yet</strong>Find someone by their XENY Number and start chatting.</div>';
+  document.querySelectorAll("[data-chat]").forEach(a=>a.addEventListener("click",()=>{localStorage.setItem("xeny_chat_id",a.dataset.chat);localStorage.setItem("xeny_chat_with",a.dataset.person)}));iconRefresh();
+ }
+ $("#chat-search").addEventListener("input",e=>{const q=e.target.value.toLowerCase();renderChats(rows.filter(c=>(c.person?.username||"").toLowerCase().includes(q)||(c.person?.xeny_number||"").toLowerCase().includes(q)))});
+ await Promise.all([loadStories(),loadChats()]);
+ supabase.channel("xeny-chat-list").on("postgres_changes",{event:"*",schema:"public",table:"chats"},loadChats).subscribe();
+}
+
+</script></body></html>

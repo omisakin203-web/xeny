@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b2a">
+<title>Groups · XENY</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+<main class="shell"><header class="topbar">
+  <a class="brand" href="chats.html"><span class="brand-mark"><i data-lucide="sparkles"></i></span><span>XENY<small>CHAT. CONNECT. BELONG.</small></span></a>
+  <div class="top-actions"><span id="header-badge"></span><button class="icon-btn" id="signout-btn" title="Sign out"><i data-lucide="log-out"></i></button></div>
+</header>
+<div class="page-heading"><div><h1>Groups</h1><p class="subtitle">Bring your people together.</p></div><button class="icon-btn" id="new-group"><i data-lucide="plus"></i></button></div>
+<div class="list" id="group-list"><div class="empty">Loading groups…</div></div>
+<div class="modal-backdrop" id="group-modal"><div class="modal"><div class="row between"><h2>Create a group</h2><button class="icon-btn" id="close-modal"><i data-lucide="x"></i></button></div><form id="group-form"><div class="field"><label>GROUP NAME</label><input name="name" maxlength="60" required placeholder="e.g. The Circle"></div><div class="field"><label>DESCRIPTION</label><textarea name="description" maxlength="240" placeholder="What's this group about?"></textarea></div><button class="btn full">Create group</button></form></div></div>
+<nav class="bottom-nav" id="bottom-nav"></nav></main><script type="module">
+
+import {supabase,$,requireAuth,renderNav,wireHeader,bindSignOut,escapeHTML,iconRefresh,toast} from "./supabase.js";
+const me=await requireAuth();if(me){
+ wireHeader(me,"Groups");renderNav("groups.html",me);bindSignOut();
+ async function load(){
+  const {data:members,error}=await supabase.from("group_members").select("group_id").eq("user_id",me.id);
+  if(error){$("#group-list").innerHTML=`<div class="notice">${escapeHTML(error.message)}</div>`;return;}
+  const ids=(members||[]).map(x=>x.group_id);const {data}=ids.length?await supabase.from("groups").select("*").in("id",ids).order("created_at",{ascending:false}):{data:[]};
+  $("#group-list").innerHTML=(data||[]).map(g=>`<a class="list-item" href="group_chat.html" data-group="${g.id}"><div class="avatar"><i data-lucide="users"></i></div><div class="person-meta"><strong>${escapeHTML(g.name)}</strong><p>${escapeHTML(g.description||"XENY group")}</p></div><i data-lucide="chevron-right"></i></a>`).join("")||'<div class="empty"><i data-lucide="users"></i><strong>No groups yet</strong>Create a group to start connecting.</div>';
+  document.querySelectorAll("[data-group]").forEach(a=>a.addEventListener("click",()=>localStorage.setItem("xeny_group_id",a.dataset.group)));iconRefresh();
+ }
+ $("#new-group").addEventListener("click",()=>$("#group-modal").classList.add("open"));$("#close-modal").addEventListener("click",()=>$("#group-modal").classList.remove("open"));
+ $("#group-form").addEventListener("submit",async e=>{
+  e.preventDefault();const f=new FormData(e.target);const {data:g,error}=await supabase.from("groups").insert({name:String(f.get("name")).trim(),description:String(f.get("description")||""),created_by:me.id}).select().single();
+  if(error){toast(error.message,"error");return;}
+  const {error:memberError}=await supabase.from("group_members").insert({group_id:g.id,user_id:me.id,is_admin:true});
+  if(memberError){toast("Group created, but membership failed: "+memberError.message,"error");return;}
+  $("#group-modal").classList.remove("open");e.target.reset();load();toast("Group created.","success");
+ });
+ await load();
+}
+
+</script></body></html>

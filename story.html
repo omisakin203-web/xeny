@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#09091d">
+<title>Stories · XENY</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+<style>
+.story-page{padding-bottom:100px}.story-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.story-composer{display:grid;gap:14px}.story-pick{display:grid;place-items:center;min-height:150px;padding:20px;border:1.5px dashed var(--accent,#8b5cf6);border-radius:20px;text-align:center;background:rgba(139,92,246,.07);cursor:pointer}.story-pick input{position:absolute;width:1px;height:1px;opacity:0}.story-preview{display:none;width:100%;max-height:420px;object-fit:contain;border-radius:16px;background:#05050b}.story-preview.show{display:block}.story-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:12px}.story-card{min-width:0;padding:10px;border:1px solid var(--border,rgba(255,255,255,.1));border-radius:18px;background:var(--surface,#11112d);color:inherit;text-align:left;cursor:pointer}.story-thumb{width:100%;height:170px;object-fit:cover;border-radius:12px;background:#080812}.story-user{display:flex;align-items:center;gap:8px;margin-top:9px;font-weight:700;min-width:0}.story-user span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.story-viewer{position:fixed;inset:0;z-index:1000;display:none;align-items:center;justify-content:center;padding:14px;background:rgba(0,0,0,.94)}.story-viewer.open{display:flex}.story-viewer-inner{position:relative;width:min(100%,480px);height:min(88dvh,850px);display:flex;align-items:center;justify-content:center;background:#08080d;border-radius:22px;overflow:hidden}.story-viewer-inner img,.story-viewer-inner video{width:100%;height:100%;object-fit:contain}.story-viewer-top{position:absolute;z-index:2;top:0;left:0;right:0;padding:18px 54px 18px 16px;background:linear-gradient(#000a,transparent);color:#fff}.story-viewer-caption{position:absolute;bottom:0;left:0;right:0;padding:35px 18px 22px;color:#fff;background:linear-gradient(transparent,#000b);white-space:pre-wrap;overflow-wrap:anywhere}.story-close{position:absolute;z-index:4;right:12px;top:12px;width:40px;height:40px;border:0;border-radius:50%;background:#ffffff24;color:white}.story-empty{padding:24px;text-align:center;color:var(--muted,#aaa)}.story-error{color:#ff8d9b}.story-muted{font-size:13px;color:var(--muted,#aaa)}
+</style>
+</head>
+<body>
+<main class="shell story-page">
+<header class="topbar"><a class="brand" href="chats.html"><span class="brand-mark"><i data-lucide="sparkles"></i></span><span>XENY<small>CHAT. CONNECT. BELONG.</small></span></a><div class="top-actions"><span id="header-badge"></span><button class="icon-btn" id="signout-btn" title="Sign out"><i data-lucide="log-out"></i></button></div></header>
+<div class="page-heading"><div><h1>Stories</h1><p class="subtitle">Share a moment with XENY. Stories disappear after 24 hours.</p></div><a class="icon-btn" href="chats.html" aria-label="Back to chats"><i data-lucide="arrow-left"></i></a></div>
+<section class="card story-composer" id="composer">
+  <div><h2><i data-lucide="plus-circle"></i> Create a story</h2><p class="subtitle">Choose a photo or a video from your device.</p></div>
+  <label class="story-pick" for="story-file"><span><i data-lucide="image-plus" style="width:30px;height:30px"></i><br><strong>Choose photo or video</strong><br><span class="story-muted">Images up to 15 MB · Videos up to 100 MB</span></span><input id="story-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"></label>
+  <img id="image-preview" class="story-preview" alt="Story preview">
+  <video id="video-preview" class="story-preview" controls playsinline></video>
+  <div class="field"><label for="story-caption">CAPTION (OPTIONAL)</label><textarea id="story-caption" maxlength="500" placeholder="Add something to your story…"></textarea></div>
+  <div class="story-actions"><button class="btn full" id="publish-story" disabled><i data-lucide="send"></i> Share story</button><span id="upload-status" class="story-muted" aria-live="polite"></span></div>
+</section>
+<div class="section-title"><h2>Recent stories</h2><button class="pill" id="refresh-stories"><i data-lucide="refresh-cw"></i> Refresh</button></div>
+<div class="story-grid" id="story-grid"><div class="story-empty">Loading stories…</div></div>
+<nav class="bottom-nav" id="bottom-nav"></nav>
+</main>
+<div class="story-viewer" id="story-viewer" role="dialog" aria-modal="true" aria-label="Story viewer"><div class="story-viewer-inner" id="viewer-inner"><button class="story-close" id="close-viewer" aria-label="Close story"><i data-lucide="x"></i></button><div class="story-viewer-top" id="viewer-user"></div><div class="story-viewer-caption" id="viewer-caption"></div></div></div>
+<script type="module">
+import {supabase,$,requireAuth,renderNav,wireHeader,bindSignOut,avatarHTML,badgeHTML,escapeHTML,uploadFile,signedMedia,toast,iconRefresh} from "./supabase.js";
+const me=await requireAuth();
+if(me){
+ wireHeader(me,"Stories");renderNav("chats.html",me);bindSignOut();
+ const fileInput=$("#story-file"),imagePreview=$("#image-preview"),videoPreview=$("#video-preview"),publishBtn=$("#publish-story"),statusBox=$("#upload-status"),grid=$("#story-grid");
+ let previewUrl="",storyRows=[],profileMap=new Map();
+ const isVideoPath=value=>/\.(mp4|webm|mov|m4v)(?:\?|$)/i.test(value||"");
+ function clearPreview(){if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl="";imagePreview.removeAttribute("src");videoPreview.pause();videoPreview.removeAttribute("src");videoPreview.load();imagePreview.classList.remove("show");videoPreview.classList.remove("show");}
+ fileInput.addEventListener("change",()=>{
+  clearPreview();const file=fileInput.files?.[0];publishBtn.disabled=!file;statusBox.textContent="";if(!file)return;
+  const video=file.type.startsWith("video/");const image=file.type.startsWith("image/");
+  const allowedImages=["image/jpeg","image/png","image/webp","image/gif"];
+  const allowedVideos=["video/mp4","video/webm","video/quicktime"];
+  if(!(allowedImages.includes(file.type)||allowedVideos.includes(file.type))){fileInput.value="";publishBtn.disabled=true;toast("Choose a JPG, PNG, WEBP, GIF, MP4, WEBM or MOV file.","error");return;}
+  if(video&&file.size>100*1024*1024||image&&file.size>15*1024*1024){fileInput.value="";publishBtn.disabled=true;toast(video?"Videos must be 100 MB or smaller.":"Images must be 15 MB or smaller.","error");return;}
+  previewUrl=URL.createObjectURL(file);
+  if(video){videoPreview.src=previewUrl;videoPreview.classList.add("show");}else{imagePreview.src=previewUrl;imagePreview.classList.add("show");}
+ });
+ async function mediaUrl(path){if(!path)return "";if(/^https?:\/\//i.test(path))return path;return await signedMedia("xeny-stories",path,3600);}
+ async function loadStories(){
+  grid.innerHTML='<div class="story-empty">Loading stories…</div>';
+  const {data,error}=await supabase.from("stories").select("id,user_id,image_url,text,expires_at,created_at").gt("expires_at",new Date().toISOString()).order("created_at",{ascending:false}).limit(60);
+  if(error)throw error;storyRows=data||[];
+  const ids=[...new Set(storyRows.map(s=>s.user_id).filter(Boolean))];profileMap=new Map();
+  if(ids.length){const result=await supabase.from("xeny_public_profiles").select("id,username,profile_pic,is_owner,is_blue_tick,is_gold_tick").in("id",ids);if(result.error)throw result.error;profileMap=new Map((result.data||[]).map(p=>[p.id,p]));}
+  if(!storyRows.length){grid.innerHTML='<div class="story-empty">No active stories yet. Share the first one!</div>';return;}
+  const cards=await Promise.all(storyRows.map(async s=>{const p=profileMap.get(s.user_id)||{};const url=await mediaUrl(s.image_url);const video=isVideoPath(s.image_url);return `<button class="story-card" type="button" data-story="${escapeHTML(s.id)}"><${video?'video':'img'} class="story-thumb" src="${escapeHTML(url)}" ${video?'muted playsinline':'alt="Story preview"'}></${video?'video':'img'}><div class="story-user">${avatarHTML(p)}<span>@${escapeHTML(p.username||"member")}</span>${badgeHTML(p)}</div><small class="story-muted">${new Date(s.created_at).toLocaleString()}</small></button>`;}));
+  grid.innerHTML=cards.join("");grid.querySelectorAll("[data-story]").forEach(b=>b.addEventListener("click",()=>openStory(b.dataset.story)));iconRefresh();
+ }
+ async function openStory(id){const s=storyRows.find(x=>String(x.id)===String(id));if(!s)return;const p=profileMap.get(s.user_id)||{};const url=await mediaUrl(s.image_url);if(!url){toast("This story media could not be opened.","error");return;}const inner=$("#viewer-inner");inner.querySelector("img,video")?.remove();const media=document.createElement(isVideoPath(s.image_url)?"video":"img");media.src=url;if(media.tagName==="VIDEO"){media.controls=true;media.autoplay=true;media.playsInline=true;}else media.alt="Story";inner.insertBefore(media,$("#viewer-caption"));$("#viewer-user").innerHTML=`${avatarHTML(p)} <strong>@${escapeHTML(p.username||"member")}</strong> ${badgeHTML(p)}`;$("#viewer-caption").textContent=s.text||"";$("#story-viewer").classList.add("open");iconRefresh();}
+ $("#close-viewer").addEventListener("click",()=>{$("#story-viewer").classList.remove("open");const v=$("#viewer-inner video");if(v)v.pause();});
+ $("#story-viewer").addEventListener("click",e=>{if(e.target.id==="story-viewer")$("#close-viewer").click();});
+ publishBtn.addEventListener("click",async()=>{
+  const file=fileInput.files?.[0];if(!file)return toast("Choose a photo or video first.","error");
+  publishBtn.disabled=true;statusBox.textContent="Uploading your story…";
+  let path="";
+  try{
+   path=await uploadFile("xeny-stories",file,me.id,"story");
+   const {error}=await supabase.from("stories").insert({user_id:me.id,image_url:path,text:$("#story-caption").value.trim(),expires_at:new Date(Date.now()+24*60*60*1000).toISOString()});
+   if(error)throw error;
+   fileInput.value="";$("#story-caption").value="";clearPreview();statusBox.textContent="Story shared successfully.";toast("Your story is live for 24 hours.","success");await loadStories();
+  }catch(error){if(path)await supabase.storage.from("xeny-stories").remove([path]);statusBox.textContent=error.message;toast(error.message,"error");publishBtn.disabled=false;}
+ });
+ $("#refresh-stories").addEventListener("click",()=>loadStories().catch(e=>{grid.innerHTML=`<div class="story-empty story-error">Could not load stories: ${escapeHTML(e.message)}</div>`;}));
+ try{await loadStories();const id=new URLSearchParams(location.search).get("id");if(id)await openStory(id);}catch(error){grid.innerHTML=`<div class="story-empty story-error">Could not load stories: ${escapeHTML(error.message)}</div>`;}
+ if(new URLSearchParams(location.search).get("create")==="1")$("#story-file").focus();
+ iconRefresh();
+}
+</script>
+</body>
+</html>
